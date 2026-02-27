@@ -22,12 +22,25 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // --------------- Middleware ---------------
-// CORS must be registered before helmet to handle preflight OPTIONS requests
+const allowedOrigins = [
+    'http://localhost:5173',
+    'https://frontend-psi-six-18.vercel.app',
+    process.env.FRONTEND_URL
+].filter(Boolean);
+
 app.use(cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    origin: function (origin, callback) {
+        // Allow requests with no origin (like mobile apps or curl requests)
+        // Allow mapped origins, or dynamically allow ANY vercel preview/prod domain
+        if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+            callback(null, true);
+        } else {
+            callback(new Error('Not allowed by CORS'));
+        }
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with'],
 }));
 app.use(helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -63,14 +76,22 @@ app.use(errorHandler);
 async function startServer() {
     try {
         await connectDB();
-        app.listen(PORT, () => {
-            console.log(`Server running on port ${PORT}`);
-            console.log(`Health check: http://localhost:${PORT}/api/health`);
-        });
+        // In Vercel serverless functions, we export the app and don't call listen()
+        if (process.env.NODE_ENV !== 'production') {
+            app.listen(PORT, () => {
+                console.log(`Server running on port ${PORT}`);
+                console.log(`Health check: http://localhost:${PORT}/api/health`);
+            });
+        }
     } catch (error) {
         console.error('Failed to start server:', error.message);
-        process.exit(1);
+        if (process.env.NODE_ENV !== 'production') {
+            process.exit(1);
+        }
     }
 }
 
 startServer();
+
+// Export the Express API for Serverless Environments
+module.exports = app;
